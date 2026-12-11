@@ -20,12 +20,13 @@ python3 -m funnel note 7 "recruiter is Mia"
 python3 -m funnel due                             # follow-ups due or overdue
 python3 -m funnel stale                           # active apps untouched 14+ days
 python3 -m funnel stats                           # the funnel, from your data
+python3 -m funnel import new_apps.csv             # bulk-add, skipping dupes
 ```
 
 stdlib only, nothing to install. Tests:
 
 ```bash
-python3 -m unittest discover    # 26 tests, no network
+python3 -m unittest discover    # 30 tests, no network
 ```
 
 ## the stages
