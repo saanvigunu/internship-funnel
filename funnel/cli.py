@@ -8,6 +8,7 @@
     python3 -m funnel due                        # follow-ups due today or overdue
     python3 -m funnel stale [days]               # active apps untouched 14+ days
     python3 -m funnel stats                      # the funnel, from your data only
+    python3 -m funnel import <csv>               # bulk-add from a csv, skipping dupes
     python3 -m funnel sample                     # load the labeled sample file
 
 Data lives in ~/.local/share/internship-funnel/applications.csv
@@ -136,6 +137,61 @@ def cmd_stale(args):
         print(f"  #{r['id']:<3} {age}d  {r['company']} - {r['role']} [{r['stage']}]")
 
 
+def cmd_import(args):
+    """Bulk-add applications from a CSV file.
+
+    The CSV needs a header with at least `company` and `role`; `stage`,
+    `applied`, `followup`, `link` and `notes` are optional. Rows whose
+    company+role already exist in the file are skipped (case-insensitive),
+    so re-importing the same export is safe. Bad rows (unknown stage, bad
+    date) are reported with their line number and skipped - one bad row
+    never blocks the rest of the file.
+    """
+    import csv as _csv
+
+    if not args:
+        sys.exit("import needs a csv path: import new_apps.csv")
+    path = args[0]
+    try:
+        with open(path, newline="", encoding="utf-8") as fh:
+            incoming = list(_csv.DictReader(fh))
+    except OSError as exc:
+        sys.exit(f"cannot read {path}: {exc}")
+    rows = store.load()
+    existing = {(r["company"].strip().lower(), r["role"].strip().lower())
+                for r in rows}
+    added, dupes, bad = 0, 0, []
+    for lineno, raw in enumerate(incoming, start=2):  # line 1 is the header
+        company = (raw.get("company") or "").strip()
+        role = (raw.get("role") or "").strip()
+        if not company or not role:
+            bad.append((lineno, "missing company or role"))
+            continue
+        key = (company.lower(), role.lower())
+        if key in existing:
+            dupes += 1
+            continue
+        try:
+            row = store.add(rows, company, role,
+                            stage=(raw.get("stage") or "applied").strip(),
+                            applied=(raw.get("applied") or "").strip(),
+                            followup=(raw.get("followup") or "").strip(),
+                            link=(raw.get("link") or "").strip(),
+                            notes=(raw.get("notes") or "").strip(),
+                            today=_today())
+        except ValueError as exc:
+            bad.append((lineno, str(exc)))
+            continue
+        existing.add(key)
+        added += 1
+    store.save(rows)
+    print(f"imported {added} application(s) from {path}")
+    if dupes:
+        print(f"skipped {dupes} duplicate(s) already in your file")
+    for lineno, reason in bad:
+        print(f"skipped line {lineno}: {reason}", file=sys.stderr)
+
+
 def cmd_stats(args):
     rows = store.load()
     if not rows:
@@ -182,7 +238,8 @@ def cmd_sample(args):
 
 COMMANDS = {"add": cmd_add, "list": cmd_list, "move": cmd_move,
             "followup": cmd_followup, "note": cmd_note, "due": cmd_due,
-            "stale": cmd_stale, "stats": cmd_stats, "sample": cmd_sample}
+            "stale": cmd_stale, "stats": cmd_stats, "import": cmd_import,
+            "sample": cmd_sample}
 
 
 def main(argv=None):

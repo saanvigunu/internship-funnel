@@ -92,3 +92,55 @@ class TestSample(CliCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestImport(CliCase):
+    def _write_csv(self, dirpath, lines):
+        path = os.path.join(dirpath, "incoming.csv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("company,role,stage,link\n")
+            for line in lines:
+                f.write(line + "\n")
+        return path
+
+    def test_import_adds_new_rows(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            incoming = self._write_csv(d, ["Acme,SWE Intern,applied,https://x",
+                                           "Globex,Data Intern,watching,"])
+            code, out, _ = self.run_cli("import", incoming)
+            self.assertEqual(code, 0)
+            self.assertIn("imported 2", out)
+            code, out, _ = self.run_cli("list")
+            self.assertIn("Acme", out)
+            self.assertIn("Globex", out)
+
+    def test_import_skips_duplicates_case_insensitively(self):
+        import tempfile
+        self.run_cli("add", "Acme", "SWE Intern")
+        with tempfile.TemporaryDirectory() as d:
+            incoming = self._write_csv(d, ["acme,swe intern,applied,",
+                                           "NewCo,ML Intern,applied,"])
+            code, out, _ = self.run_cli("import", incoming)
+            self.assertIn("imported 1", out)
+            self.assertIn("skipped 1 duplicate", out)
+            code, out, _ = self.run_cli("list")
+            self.assertEqual(out.count("["), 2)  # exactly two rows listed
+
+    def test_import_reports_bad_rows_and_keeps_good_ones(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            incoming = self._write_csv(d, ["BadStage,Role,nostage,",
+                                           ",NoCompany,applied,",
+                                           "Good,Role,applied,"])
+            code, out, err = self.run_cli("import", incoming)
+            self.assertIn("imported 1", out)
+            self.assertIn("line 2", err)
+            self.assertIn("line 3", err)
+            code, out, _ = self.run_cli("list")
+            self.assertIn("Good", out)
+            self.assertNotIn("BadStage", out)
+
+    def test_import_missing_file_exits(self):
+        with self.assertRaises(SystemExit):
+            self.run_cli("import", "/tmp/definitely-not-here-funnel.csv")
